@@ -1,15 +1,33 @@
-[2026-11-26 15:45] 공시 조회 20261123~20261126, 키워드 ['중대재해']
-전체 공시 2678건
-키워드 일치 7건
-신규(미발송) 4건
-  - 20261125 세아베스틸지주 | 중대재해관련형사처벌사실확인(자회사의 주요경영사항) | https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261125800638
-  - 20261125 세아홀딩스 | 중대재해관련형사처벌사실확인(자회사의 주요경영사항) | https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261125800682
-  - 20261126 삼부토건 | 중대재해발생 | https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261126800001
-  - 20261126 삼부토건 | [기재정정]중대재해발생 | https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261126800131
-    (중복 병합) 세아홀딩스 | 중대재해관련형사처벌사실확인(자회사의 주요경영사항) -> 세아베스틸지주
+[2026-12-08 18:43] 공시 조회 20261205~20261208, 키워드 ['중대재해']
+전체 공시 1014건
+키워드 일치 6건
+신규(미발송) 6건
+  - 20261207 아이에스동서 | 중대재해발생(종속회사의주요경영사항) | https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261207800779
+  - 20261207 태영건설 | 중대재해발생 | https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261207800886
+  - 20261207 티와이홀딩스 | 중대재해발생(자회사의 주요경영사항) | https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261207800896
+  - 20261207 인선이엔티 | 중대재해발생(종속회사의주요경영사항) | https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261207900759
+  - 20261208 태영건설 | [기재정정]중대재해발생 | https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261208800580
+  - 20261208 티와이홀딩스 | [기재정정]중대재해발생(자회사의 주요경영사항) | https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261208800619
+    (중복 병합) 인선이엔티 | 중대재해발생(종속회사의주요경영사항) -> 아이에스동서
+    (중복 병합) 티와이홀딩스 | 중대재해발생(자회사의 주요경영사항) -> 태영건설
+    (중복 병합) 티와이홀딩스 | [기재정정]중대재해발생(자회사의 주요경영사항) -> 태영건설
 중복 병합 후 3건
-    영문 번역 완료(Google 무료): 세아베스틸지주
-    영문 번역 완료(Google 무료): 삼부토건
       번역 호출 재시도 1/4 (HTTP 429 '<html><head><meta http-equiv="content-type" content="text/html; charset=utf-8"/><title>Sorry...</tit') - 5초 후
-    영문 번역 완료(Google 무료): 삼부토건
-메일 발송 완료: [CSO 중대재해 공유] 11/26 세아베스틸지주, 삼부토건
+      번역 호출 재시도 2/4 (HTTP 429 '<html><head><meta http-equiv="content-type" content="text/html; charset=utf-8"/><title>Sorry...</tit') - 15초 후
+      번역 호출 재시도 3/4 (HTTP 429 '<html><head><meta http-equiv="content-type" content="text/html; charset=utf-8"/><title>Sorry...</tit') - 45초 후
+      번역 호출 재시도 4/4 (HTTP 429 '<html><head><meta http-equiv="content-type" content="text/html; charset=utf-8"/><title>Sorry...</tit') - 60초 후
+    ! 영문 번역 실패(Google 무료, 아이에스동서): 재시도 후에도 실패: HTTP 429 '<html><head><meta http-equiv="content-type" content="text/html; charset=utf-8"/><title>Sorry...</tit'
+    영문 번역 완료(MyMemory 무료): 아이에스동서
+      번역 호출 재시도 1/4 (HTTP 429 '<html><head><meta http-equiv="content-type" content="text/html; charset=utf-8"/><title>Sorry...</tit') - 5초 후
+      번역 호출 재시도 2/4 (HTTP 429 '<html><head><meta http-equiv="content-type" content="text/html; charset=utf-8"/><title>Sorry...</tit') - 15초 후
+      번역 호출 재시도 3/4 (HTTP 429 '<html><head><meta http-equiv="content-type" content="text/html; charset=utf-8"/><title>Sorry...</tit') - 45초 후
+      번역 호출 재시도 4/4 (HTTP 429 '<html><head><meta http-equiv="content-type" content="text/html; charset=utf-8"/><title>Sorry...</tit') - 60초 후
+    ! 영문 번역 실패(Google 무료, 태영건설): 재시도 후에도 실패: HTTP 429 '<html><head><meta http-equiv="content-type" content="text/html; charset=utf-8"/><title>Sorry...</tit'
+    영문 번역 완료(MyMemory 무료): 태영건설
+      번역 호출 재시도 1/4 (HTTP 429 '<html><head><meta http-equiv="content-type" content="text/html; charset=utf-8"/><title>Sorry...</tit') - 5초 후
+      번역 호출 재시도 2/4 (HTTP 429 '<html><head><meta http-equiv="content-type" content="text/html; charset=utf-8"/><title>Sorry...</tit') - 15초 후
+      번역 호출 재시도 3/4 (HTTP 429 '<html><head><meta http-equiv="content-type" content="text/html; charset=utf-8"/><title>Sorry...</tit') - 45초 후
+      번역 호출 재시도 4/4 (HTTP 429 '<html><head><meta http-equiv="content-type" content="text/html; charset=utf-8"/><title>Sorry...</tit') - 60초 후
+    ! 영문 번역 실패(Google 무료, 태영건설): 재시도 후에도 실패: HTTP 429 '<html><head><meta http-equiv="content-type" content="text/html; charset=utf-8"/><title>Sorry...</tit'
+    영문 번역 완료(MyMemory 무료): 태영건설
+메일 발송 완료: [CSO 중대재해 공유] 12/08 아이에스동서, 태영건설
