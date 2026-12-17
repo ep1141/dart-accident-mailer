@@ -370,8 +370,16 @@ def parse_verdict(text: str) -> dict:
             extra.append(body)
     if extra:
         out["판결 요지"] = " ".join(x for x in (out.get("판결 요지", ""), *extra) if x).strip()
+    # ①②③ 번호가 없는 경우: '○ 처벌 내용 … ○ 판결 요지 …' 형태면 선고형·요지로 나눈다
+    m = re.search(r"○\s*처벌\s*내용\s*(.*?)\s*○\s*판결\s*요지\s*[-:]?\s*(.*)", text, re.S)
+    if m and "선고형" not in out:
+        out = {k: v for k, v in out.items() if k == "주문"}
+        out["선고형"] = m.group(1).strip()
+        out["판결 요지"] = m.group(2).strip()
     if not out:
         out["판결 요지"] = text
+    if out.get("선고형"):  # 이름 마스킹(○○)·회사명 바로 뒤에 붙은 형량 앞에 공백 삽입
+        out["선고형"] = re.sub(r"([○O]{2}|주식회사)(?=[가-힣])", r"\1 ", out["선고형"])
     limits = {"주문": 220, "선고형": 320, "판결 요지": 320}
     return {k: _clip(v, limits[k]) for k, v in out.items() if v}
 
@@ -483,7 +491,13 @@ def build_view(d: Disclosure) -> None:
     for item, b, a in changes:
         if item in skip_items or (item in covered and _is_blank(a)) or b.strip() == a.strip():
             continue
-        rows.append((f"변경 | {item}", f"정정 전: {_clip(b, 150) or '-'} / 정정 후: {_clip(a, 150) or '-'}"))
+        if d.closed and not re.search(r"사망|부상", item):
+            continue  # 종결 건은 인명 피해 변경만 남긴다
+        rows.append((
+            f"변경 | {item}",
+            f"정정 전: {_clip(b, 150) if not _is_blank(b) else '(없음)'} / "
+            f"정정 후: {_clip(a, 150) if not _is_blank(a) else '(삭제)'}",
+        ))
 
     d.rows = rows
 
