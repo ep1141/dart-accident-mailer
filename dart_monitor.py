@@ -60,9 +60,19 @@ SUMMARY_FIELDS = [
     ("고용노동부 보고일자", ["고용노동부 보고일자", "보고일자"]),
     ("조치사항 및 향후대책", ["조치사항 및 향후대책", "향후대책", "향후 대책", "조치사항"]),
     ("기타 중요사항", ["기타 투자판단", "기타 중요사항"]),
+    # 중대재해 관련 형사처벌 사실확인 서식
+    ("사건의 명칭", ["사건의 명칭", "사건의명칭"]),
+    ("사건번호", ["사건번호"]),
+    ("피고인과 회사와의 관계", ["피고인과 회사와의 관계", "피고인과 회사의 관계"]),
+    ("판결내용", ["판결내용", "판결 내용"]),
+    ("판결일자", ["판결일자", "판결 일자"]),
+    ("확인일자", ["확인일자", "확인 일자"]),
 ]
 
 CORP_CLS = {"Y": "유가", "K": "코스닥", "N": "코넥스", "E": "기타"}
+
+# 정정 공시에서 '미해당·종결'로 볼 표현
+CLOSED_WORDS = ("미해당", "미대상", "해당하지 않", "대상이 아니", "대상이 아닌", "종결")
 
 
 @dataclass
@@ -79,6 +89,11 @@ class Disclosure:
     error: str | None = None
     also_filed: list = field(default_factory=list)  # 같은 사고를 공시한 다른 회사(모회사 등)
     en: dict = field(default_factory=dict)  # 영문 번역 {"corp_name","report_nm","fields":{한글라벨: 영문값}}
+    kind: str = "발생"  # 발생 | 형사 | 기타
+    correction: bool = False  # 정정 공시 여부
+    closed: bool = False  # 조사 결과 미해당·종결 여부
+    rows: list = field(default_factory=list)  # 메일 카드에 보여줄 [(라벨, 값)]
+    key_basis: str = ""  # 같은 사고 판별용 키 재료
 
     @property
     def url(self) -> str:
@@ -94,39 +109,55 @@ class Disclosure:
         return "정정" in self.report_nm
 
     def content_key(self) -> str | None:
-        """같은 사고를 식별하는 키. 재해 내용이 없으면 None(중복 판단 안 함)."""
-        content = self.summary.get("발생 재해 내용") or ""
-        if not content:
+        """같은 사고(또는 같은 판결)를 식별하는 키. 재료가 부족하면 None(중복 판단 안 함).
+        발생 공시의 키 형식은 기존과 같고, 형사·기타는 앞에 K·X를 붙여 구분한다."""
+        if not self.key_basis:
             return None
-        norm = re.sub(r"[\s\W_]+", "", content)[:80]
-        date = re.sub(r"\D", "", self.summary.get("발생일자") or "")
-        # "-" 같은 의미 없는 내용이나 날짜 없는 짧은 내용은 서로 다른 사고가 같은 키로 묶일 수 있어 병합하지 않는다
-        if len(norm) < 10 or len(date) < 8:
-            return None
-        return f"{'C' if self.is_correction else 'O'}|{date}|{norm}"
+        prefix = {"발생": "", "형사": "K", "기타": "X"}.get(self.kind, "") + ("C" if self.correction else "O")
+        return f"{prefix}|{self.key_basis}"
+
+    @property
+    def badge_labels(self) -> list[str]:
+        """카드·제목에 붙이는 유형 배지."""
+        if self.kind == "형사":
+            return ["형사처벌"] + (["정정"] if self.correction else [])
+        if self.correction:
+            return ["정정"] + (["종결"] if self.closed else [])
+        if self.kind == "발생":
+            return ["발생"]
+        return ["종결"] if self.closed else ["기타"]
+
+    @property
+    def subject_label(self) -> str:
+        labels = self.badge_labels
+        return "정정종결" if labels == ["정정", "종결"] else " ".join(labels)
 
 
 def dedupe_same_incident(items: list[Disclosure], sent_keys: set[str]) -> list[Disclosure]:
     """자회사와 모회사가 같은 사고를 각각 공시한 경우 하나만 남긴다.
     자회사 직접 공시를 우선하고, 나머지 공시 회사는 also_filed에 기록.
-    이미 발송한 사고(sent_keys)와 같은 건이면 제외."""
+    같은 회사가 같은 사고로 정정을 여러 번 낸 경우는 병합하지 않고 각각 보낸다.
+    이미 보낸 사고를 모회사가 뒤늦게 공시한 경우에만 제외한다."""
     groups: dict[str, list[Disclosure]] = {}
     kept: list[Disclosure] = []
     for d in items:
         key = d.content_key()
         if key is None:
             kept.append(d)
-        elif key in sent_keys:
-            print(f"    (중복 제외: 이미 발송한 사고) {d.corp_name} | {d.report_nm}")
+        elif key in sent_keys and d.is_parent_filing:
+            print(f"    (중복 제외: 이미 발송한 사고의 모회사 공시) {d.corp_name} | {d.report_nm}")
         else:
             groups.setdefault(key, []).append(d)
     for ds in groups.values():
         ds.sort(key=lambda x: (x.is_parent_filing, x.rcept_no))
         primary = ds[0]
+        kept.append(primary)
         for other in ds[1:]:
+            if other.corp_name == primary.corp_name:
+                kept.append(other)  # 같은 회사의 별도 공시는 그대로 유지
+                continue
             primary.also_filed.append(other)
             print(f"    (중복 병합) {other.corp_name} | {other.report_nm} -> {primary.corp_name}")
-        kept.append(primary)
     kept.sort(key=lambda x: (x.rcept_dt, x.rcept_no))
     return kept
 
@@ -247,24 +278,220 @@ def summarize(tables: list[list[list[str]]]) -> dict:
             # 라벨 셀 바로 오른쪽 셀을 값으로 사용
             # 예) ["1. 중대재해내용", "발생 장소", "온산제련소 2공장"] -> 발생 장소 = 온산제련소 2공장
             #     ["종속회사명", "한화솔루션㈜", "영문", "HANWHA ..."] -> 종속회사명 = 한화솔루션㈜
-            #     정정공시 ["4. 조치사항 및 향후대책", "정정전 값", "정정후 값"] -> 마지막 셀(정정후)
             for i, cell in enumerate(row[:-1]):
                 for key, aliases in SUMMARY_FIELDS:
                     if key in summary:
                         continue
                     if any(a in cell for a in aliases):
-                        value = row[-1] if len(row) - i == 3 and i == 0 else row[i + 1]
+                        value = row[i + 1]
                         if value and value != cell:
                             summary[key] = value
                         break
     return summary
 
 
+# ---------------------------------------------------------------- 유형 분류와 카드 구성
+
+
+def _is_blank(v: str | None) -> bool:
+    return not v or v.strip() in ("-", "－", "–", "—")
+
+
+def _clip(text: str, n: int) -> str:
+    text = re.sub(r"\s+", " ", text or "").strip()
+    return text if len(text) <= n else text[: n - 1].rstrip() + "…"
+
+
+def classify(report_nm: str) -> tuple[str, bool]:
+    """보고서명으로 유형(발생·형사·기타)과 정정 여부를 판별."""
+    name = re.sub(r"^\[[^\]]*\]", "", report_nm.strip()).strip()
+    if "형사처벌" in name:
+        kind = "형사"
+    elif name.replace(" ", "").startswith("중대재해발생"):
+        kind = "발생"
+    else:
+        kind = "기타"
+    return kind, "정정" in report_nm
+
+
+def _clean_item_label(label: str) -> str:
+    """'1. 중대재해내용 - 발생 장소' -> '발생 장소', '4. 조치사항 및 향후대책' -> '조치사항 및 향후대책'."""
+    s = re.sub(r"^\s*\d+\s*[.)]\s*", "", label)
+    return re.split(r"\s*[-－–]\s*", s)[-1].strip()
+
+
+def parse_correction(tables: list) -> dict:
+    """정정 공시의 '정정항목 / 정정전 / 정정후' 표를 분석해 사유·원 공시일·변경 항목을 돌려준다."""
+    info: dict = {"reason": "", "orig_date": "", "changes": [], "idx": None}
+    for ti, rows in enumerate(tables):
+        hdr = next(
+            (ri for ri, row in enumerate(rows) if [c.replace(" ", "") for c in row[:3]] == ["정정항목", "정정전", "정정후"]),
+            None,
+        )
+        if hdr is None:
+            continue
+        info["idx"] = ti
+        for row in rows[:hdr]:
+            label = row[0].replace(" ", "")
+            if len(row) >= 2 and "정정사유" in label:
+                info["reason"] = row[1]
+            elif len(row) >= 2 and "공시서류제출일" in label:
+                info["orig_date"] = row[1]
+        for row in rows[hdr + 1:]:
+            if len(row) == 3:
+                item, before, after = row
+            elif len(row) == 2:  # 정정 전 칸이 비어 있어 셀이 합쳐진 경우
+                item, before, after = row[0], "", row[1]
+            else:
+                continue
+            info["changes"].append((_clean_item_label(item), before, after))
+        break
+    return info
+
+
+def parse_verdict(text: str) -> dict:
+    """판결내용 칸을 주문·선고형·판결 요지로 나눈다. ①②③ 번호 기준이며 나누지 못하면 전체를 요지로 둔다."""
+    text = (text or "").strip()
+    if _is_blank(text):
+        return {}
+    circled = "①②③④⑤⑥⑦⑧⑨⑩"
+    out: dict[str, str] = {}
+    extra: list[str] = []
+    for seg in (x.strip() for x in re.split(f"(?=[{circled}])", text) if x.strip()):
+        body = re.sub(f"^[{circled}]\\s*", "", seg)
+        if re.match(r"판결\s*요지", body):
+            out["판결 요지"] = re.sub(r"^판결\s*요지\s*", "", body).strip()
+        elif "선고형" in body[:30]:
+            body = re.sub(r"^.*?선고형\s*", "", body, count=1)
+            out["선고형"] = re.sub(r"\s*[·•ㆍ․・]\s*", " / ", body).strip(" /")
+        elif "주문" in body[:20]:
+            out["주문"] = re.sub(r"^.*?주문\s*", "", body, count=1).strip(" “”\"")
+        else:
+            extra.append(body)
+    if extra:
+        out["판결 요지"] = " ".join(x for x in (out.get("판결 요지", ""), *extra) if x).strip()
+    if not out:
+        out["판결 요지"] = text
+    limits = {"주문": 220, "선고형": 320, "판결 요지": 320}
+    return {k: _clip(v, limits[k]) for k, v in out.items() if v}
+
+
+def _prior_text(o: dict) -> str:
+    """정정 전 사고 내용을 한 줄로 요약."""
+    parts = [x for x in (o.get("발생일자"), o.get("발생 장소")) if x]
+    if o.get("발생 재해 내용"):
+        parts.append(_clip(o["발생 재해 내용"], 110))
+    if o.get("사망자 수"):
+        n = o["사망자 수"]
+        parts.append(f"사망 {n}명" if n.isdigit() else f"사망 {n}")
+    return " · ".join(parts)
+
+
+def build_view(d: Disclosure) -> None:
+    """공시 유형을 판별하고 유형별로 메일 카드에 보여줄 행(d.rows)을 구성한다.
+    발생: 서식 항목 그대로(값이 '-'인 행 숨김) / 정정: 한 줄 요약·원 사고·변경 항목 /
+    형사처벌: 사건·주문·요지·판결일 / 기타(자율공시): 핵심 내용."""
+    kind, correction = classify(d.report_nm)
+    corr = parse_correction(d.tables) if correction else None
+    body = d.tables
+    if corr and corr["idx"] is not None:
+        body = [t for i, t in enumerate(d.tables) if i != corr["idx"]]  # 비교표는 따로 쓰므로 본문에서 제외
+    s = summarize(body)
+    d.summary, d.kind, d.correction = s, kind, correction
+
+    def val(key: str) -> str:
+        v = s.get(key, "")
+        return "" if _is_blank(v) else v
+
+    changes = corr["changes"] if corr and corr["idx"] is not None else []
+    before = {item: b for item, b, _ in changes if not _is_blank(b)}
+    orig = {k: before.get(k) or val(k) for k in ("발생일자", "발생 장소", "발생 재해 내용", "사망자 수", "부상자 수")}
+
+    # 같은 사고 판별 키 재료: 발생·기타는 '발생일+사고 내용', 형사는 '사건번호+판결일'
+    if kind == "형사":
+        case_no = re.sub(r"\W", "", val("사건번호"))
+        judged = re.sub(r"\D", "", val("판결일자"))
+        d.key_basis = f"{case_no}|{judged}" if case_no and len(judged) >= 8 else ""
+    else:
+        norm = re.sub(r"[\s\W_]+", "", orig["발생 재해 내용"])[:80]
+        date = re.sub(r"\D", "", orig["발생일자"])
+        # 내용이 짧거나 날짜가 없으면 서로 다른 사고가 같은 키로 묶일 수 있어 병합하지 않는다
+        d.key_basis = f"{date}|{norm}" if len(norm) >= 10 and len(date) >= 8 else ""
+
+    rows: list[tuple[str, str]] = []
+    corp = val("종속회사명")
+
+    # 1) 정정 공시 머리말: 한 줄 요약, 정정 사유, 원 공시일
+    skip_items: set[str] = set()
+    if correction:
+        reason = corr["reason"] if corr else ""
+        pool = " ".join([reason] + [a for _, _, a in changes])
+        d.closed = any(w in pool for w in CLOSED_WORDS)
+        after_action = next((a for it, _, a in changes if "조치사항" in it and not _is_blank(a)), "")
+        if d.closed:
+            line = after_action or reason
+            if after_action:
+                skip_items.add(next(it for it, _, a in changes if "조치사항" in it and not _is_blank(a)))
+        else:
+            names = ", ".join(dict.fromkeys(it for it, _, _ in changes))
+            line = f"정정 항목: {names}" if names else (reason or "정정 공시입니다. 변경 내용은 원문을 확인하세요.")
+        if corp:
+            rows.append(("종속회사명", corp))
+        rows.append(("한 줄 요약", _clip(re.sub(r"^[-·•]\s*", "", line), 200)))
+        if reason:
+            rows.append(("정정 사유", _clip(reason, 160)))
+        if corr and not _is_blank(corr["orig_date"]):
+            rows.append(("정정 대상 공시일", corr["orig_date"]))
+    elif kind == "기타":
+        d.closed = any(w in d.report_nm for w in ("제외", "종결"))
+
+    # 2) 유형별 본문
+    if kind == "형사":
+        if corp and not correction:
+            rows.append(("종속회사명", corp))
+        case = " · ".join(x for x in (val("사건의 명칭"), val("사건번호")) if x)
+        if case:
+            rows.append(("사건", _clip(case, 160)))
+        if val("피고인과 회사와의 관계"):
+            rows.append(("피고인과 회사와의 관계", _clip(val("피고인과 회사와의 관계"), 200)))
+        verdict = parse_verdict(val("판결내용"))
+        rows += [(k, verdict[k]) for k in ("주문", "선고형", "판결 요지") if k in verdict]
+        rows += [(k, val(k)) for k in ("판결일자", "확인일자") if val(k)]
+        if val("발생일자"):
+            rows.append(("사고일", val("발생일자")))
+        overview = " · ".join(x for x in (val("발생 장소"), _clip(val("발생 재해 내용"), 100)) if x)
+        if overview:
+            rows.append(("사고 개요", overview))
+    elif kind == "발생" and not correction:
+        order = ["종속회사명", "발생 장소", "발생 재해 내용", "사망자 수", "부상자 수", "발생일자",
+                 "고용노동부 보고일자", "조치사항 및 향후대책", "기타 중요사항"]
+        rows += [(k, s[k]) for k in order if val(k)]
+    elif kind == "발생":
+        prior = _prior_text(orig)
+        if prior:
+            rows.append(("원 사고 개요", prior))
+    elif not correction:  # 기타 공시: 알려진 항목이 있으면 그것을, 없으면 긴 문장 두 개를 핵심 내용으로 보여준다
+        if val("발생 재해 내용"):
+            rows += [(k, s[k]) for k in ("발생일자", "발생 장소", "발생 재해 내용", "조치사항 및 향후대책") if val(k)]
+        else:
+            cells = list(dict.fromkeys(c for t in body for r in t for c in r if len(c) >= 25))
+            rows += [(lab, _clip(c, 220)) for lab, c in zip(("핵심 내용", "추가 내용"), cells[:2])]
+
+    # 3) 정정 변경 항목: 정정 후가 '-'로 비워진 사고 정보는 '원 사고 개요'에 담겼으므로 생략
+    covered = {"발생 장소", "발생 재해 내용", "발생일자"} if kind == "발생" else set()
+    for item, b, a in changes:
+        if item in skip_items or (item in covered and _is_blank(a)) or b.strip() == a.strip():
+            continue
+        rows.append((f"변경 | {item}", f"정정 전: {_clip(b, 150) or '-'} / 정정 후: {_clip(a, 150) or '-'}"))
+
+    d.rows = rows
+
+
 def enrich(api_key: str, d: Disclosure) -> None:
     try:
         doc = fetch_document_text(api_key, d.rcept_no)
         d.tables = parse_tables(doc)
-        d.summary = summarize(d.tables)
+        build_view(d)
         if not d.tables:
             d.error = "표를 찾지 못했습니다. 원문 링크를 확인하세요."
     except Exception as e:  # noqa: BLE001
@@ -284,7 +511,33 @@ EN_LABELS = {
     "고용노동부 보고일자": "Reported to Ministry of Employment and Labor",
     "조치사항 및 향후대책": "Actions taken and future measures",
     "기타 중요사항": "Other important matters",
+    "한 줄 요약": "Summary",
+    "정정 사유": "Reason for correction",
+    "정정 대상 공시일": "Date of original filing",
+    "원 사고 개요": "Original accident",
+    "사건": "Case",
+    "피고인과 회사와의 관계": "Defendants' relationship to the company",
+    "주문": "Judgment",
+    "선고형": "Sentences",
+    "판결 요지": "Summary of judgment",
+    "판결일자": "Judgment date",
+    "확인일자": "Date of confirmation",
+    "사고일": "Accident date",
+    "사고 개요": "Accident summary",
+    "핵심 내용": "Key points",
+    "추가 내용": "Additional details",
 }
+EN_BADGES = {"발생": "Accident", "정정": "Correction", "종결": "Closed", "형사처벌": "Criminal penalty", "기타": "Other"}
+# 번역 한도를 아끼기 위해 번역하지 않는 행
+NO_TRANSLATE = {"피고인과 회사와의 관계"}
+
+
+def en_label(label: str) -> str:
+    """행 라벨의 영문. '변경 | 사망자 수' 형태는 'Changed | Fatalities'로 옮긴다."""
+    if label.startswith("변경 | "):
+        item = label.split(" | ", 1)[1]
+        return "Changed | " + EN_LABELS.get(item, item)
+    return EN_LABELS.get(label, label)
 
 # 번역 방식(위에서부터 사용 가능한 것을 순서대로 시도, 모두 실패하면 한글만 발송)
 #  1) Anthropic API    : ANTHROPIC_API_KEY 가 있을 때만 (유료, 선택)
@@ -522,13 +775,13 @@ def _translate_mymemory(payload: dict) -> dict:
 
 def translate_disclosure(d: Disclosure) -> None:
     """공시 요약을 영문으로 번역해 d.en에 저장. 모두 실패하면 건너뛴다(한글 메일만 발송)."""
-    if not d.summary:
+    if not d.rows:
         return
     fixed_report = report_name_en(d.report_nm)  # 보고서명은 고정 규칙 우선(번역기 호출 절약 + 표현 통일)
     payload = {
         "corp_name": d.corp_name,
         "report_nm": "" if fixed_report else d.report_nm,
-        "fields": {k: v for k, v in d.summary.items() if k in EN_LABELS},
+        "fields": {k: v for k, v in d.rows if k not in NO_TRANSLATE},
     }
     providers = []
     if env("ANTHROPIC_API_KEY"):
@@ -558,6 +811,27 @@ def esc(s: str) -> str:
     return html.escape(s or "")
 
 
+BADGE_COLORS = {  # 배지: (글자색, 배경색). 메일 클라이언트가 <style>을 지워도 보이도록 인라인으로 적용한다
+    "발생": ("#b42318", "#fde8e6"),
+    "정정": ("#b45309", "#fdf0dc"),
+    "종결": ("#0a7f5f", "#e4f7f0"),
+    "형사처벌": ("#4b3fb4", "#eceafd"),
+    "기타": ("#555555", "#eeeeee"),
+}
+
+
+def badges_html(labels: list[str], english: bool = False) -> str:
+    out = []
+    for lab in labels:
+        fg, bg = BADGE_COLORS.get(lab, BADGE_COLORS["기타"])
+        text = EN_BADGES.get(lab, lab) if english else lab
+        out.append(
+            f"<span style='display:inline-block;background-color:{bg};color:{fg};border-radius:3px;"
+            f"padding:1px 7px;font-size:12px;font-weight:bold;margin-right:6px'>{esc(text)}</span>"
+        )
+    return "".join(out)
+
+
 def render_html(items: list[Disclosure], run_time: datetime) -> str:
     css = """
     body{font-family:'Malgun Gothic',Apple SD Gothic Neo,sans-serif;font-size:14px;color:#222}
@@ -582,7 +856,8 @@ def render_html(items: list[Disclosure], run_time: datetime) -> str:
     for d in items:
         parts.append("<div class='card'>")
         parts.append(
-            f"<h3>{esc(d.corp_name)} <span class='tag'>{esc(CORP_CLS.get(d.corp_cls, d.corp_cls))}</span>"
+            f"<h3>{badges_html(d.badge_labels)}{esc(d.corp_name)} "
+            f"<span class='tag'>{esc(CORP_CLS.get(d.corp_cls, d.corp_cls))}</span>"
             f"<span class='tag'>{esc(d.rcept_dt)}</span></h3>"
         )
         parts.append(
@@ -596,14 +871,14 @@ def render_html(items: list[Disclosure], run_time: datetime) -> str:
             parts.append(f"<div class='also'>같은 사고 공시: {links}</div>")
         if d.error:
             parts.append(f"<div class='err'>{esc(d.error)}</div>")
-        if d.summary:
+        if d.rows:
             parts.append("<table>")
-            for key, _ in SUMMARY_FIELDS:
-                if key in d.summary:
-                    parts.append(f"<tr><th>{esc(key)}</th><td>{esc(d.summary[key])}</td></tr>")
+            for key, value in d.rows:
+                label = key.replace("변경 | ", "변경 · ")
+                parts.append(f"<tr><th>{esc(label)}</th><td>{esc(value)}</td></tr>")
             parts.append("</table>")
         # 요약 표를 뽑지 못한 경우에만 원문 표를 대신 보여준다
-        if d.tables and not d.summary:
+        if d.tables and not d.rows:
             parts.append("<div class='sub'>요약 추출 실패 · 공시 원문 표</div>")
             for rows in d.tables:
                 parts.append("<table class='raw'>")
@@ -623,7 +898,7 @@ def render_html(items: list[Disclosure], run_time: datetime) -> str:
         for d in en_items:
             parts.append("<div class='card'>")
             parts.append(
-                f"<h3>{esc(d.en.get('corp_name') or d.corp_name)} "
+                f"<h3>{badges_html(d.badge_labels, english=True)}{esc(d.en.get('corp_name') or d.corp_name)} "
                 f"<span class='tag'>{esc(d.rcept_dt)}</span></h3>"
             )
             parts.append(
@@ -631,13 +906,13 @@ def render_html(items: list[Disclosure], run_time: datetime) -> str:
                 f"<a href='{d.url}'>View original on DART</a></div>"
             )
             parts.append("<table>")
-            for key, _ in SUMMARY_FIELDS:
+            for key, _ in d.rows:
                 if key in d.en["fields"]:
                     parts.append(
-                        f"<tr><th>{esc(EN_LABELS[key])}</th><td>{esc(str(d.en['fields'][key]))}</td></tr>"
+                        f"<tr><th>{esc(en_label(key))}</th><td>{esc(str(d.en['fields'][key]))}</td></tr>"
                     )
             parts.append("</table></div>")
-    en_failed = [d for d in items if d.summary and not d.en and env("TRANSLATE", "1") != "0"]
+    en_failed = [d for d in items if d.rows and not d.en and env("TRANSLATE", "1") != "0"]
     if en_failed:
         names = ", ".join(d.corp_name for d in en_failed)
         parts.append(
@@ -651,12 +926,11 @@ def render_html(items: list[Disclosure], run_time: datetime) -> str:
 def render_text(items: list[Disclosure]) -> str:
     lines = ["DART 중대재해 발생사실 공시 알림", ""]
     for d in items:
-        lines.append(f"[{d.rcept_dt}] {d.corp_name} - {d.report_nm}")
+        lines.append(f"[{d.rcept_dt}] [{d.subject_label}] {d.corp_name} - {d.report_nm}")
         if d.also_filed:
             lines.append("  같은 사고 공시: " + ", ".join(o.corp_name for o in d.also_filed))
-        for key, _ in SUMMARY_FIELDS:
-            if key in d.summary:
-                lines.append(f"  {key}: {d.summary[key]}")
+        for key, value in d.rows:
+            lines.append(f"  {key.replace('변경 | ', '변경 · ')}: {value}")
         lines.append(f"  {d.url}")
         lines.append("")
     en_items = [d for d in items if d.en]
@@ -664,9 +938,9 @@ def render_text(items: list[Disclosure]) -> str:
         lines += ["-" * 40, "Serious Accident Disclosure Alert (English, machine-translated)", ""]
         for d in en_items:
             lines.append(f"[{d.rcept_dt}] {d.en.get('corp_name') or d.corp_name} - {d.en.get('report_nm') or d.report_nm}")
-            for key, _ in SUMMARY_FIELDS:
+            for key, _ in d.rows:
                 if key in d.en["fields"]:
-                    lines.append(f"  {EN_LABELS[key]}: {d.en['fields'][key]}")
+                    lines.append(f"  {en_label(key)}: {d.en['fields'][key]}")
             lines.append(f"  {d.url}")
             lines.append("")
     return "\n".join(lines)
@@ -786,7 +1060,7 @@ def main() -> int:
         return 0
 
     subject = f"[CSO 중대재해 공유] {now:%m/%d} " + ", ".join(
-        dict.fromkeys(d.corp_name for d in disclosures)
+        dict.fromkeys(f"{d.corp_name} {d.subject_label}" for d in disclosures)
     )
     if len(subject) > 120:
         subject = subject[:117] + "..."
@@ -801,6 +1075,13 @@ def main() -> int:
         out = Path("out")
         out.mkdir(exist_ok=True)
         (out / "preview.html").write_text(html_body, encoding="utf-8")
+        # 파서 점검용: 유형 판별 결과와 원문 표 구조를 함께 저장
+        debug = [
+            {"rcept_no": d.rcept_no, "corp": d.corp_name, "report_nm": d.report_nm, "kind": d.kind,
+             "badges": d.badge_labels, "rows": d.rows, "tables": d.tables}
+            for d in all_fetched
+        ]
+        (out / "tables.json").write_text(json.dumps(debug, ensure_ascii=False, indent=1), encoding="utf-8")
         print(f"DRY_RUN: 메일 미발송. 미리보기 out/preview.html 저장. 제목: {subject}")
     else:
         send_mail(subject, html_body, text_body)

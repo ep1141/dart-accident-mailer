@@ -86,6 +86,7 @@ jobs:
           fi
           if [ -f out/preview.html ]; then
             mkdir -p preview && cp out/preview.html preview/preview.html
+            [ -f out/tables.json ] && cp out/tables.json preview/tables_debug.json && git add preview/tables_debug.json
             git add preview/preview.html
           fi
           if ! git diff --cached --quiet; then
