@@ -412,7 +412,8 @@ def build_view(d: Disclosure) -> None:
         return "" if _is_blank(v) else v
 
     changes = corr["changes"] if corr and corr["idx"] is not None else []
-    before = {item: b for item, b, _ in changes if not _is_blank(b)}
+    # 정정 항목명은 '중대재해 발생일자'처럼 표기가 달라 본문 항목명으로 맞춘다
+    before = {("발생일자" if "발생일자" in item else item): b for item, b, _ in changes if not _is_blank(b)}
     orig = {k: before.get(k) or val(k) for k in ("발생일자", "발생 장소", "발생 재해 내용", "사망자 수", "부상자 수")}
 
     # 같은 사고 판별 키 재료: 발생·기타는 '발생일+사고 내용', 형사는 '사건번호+판결일'
