@@ -465,7 +465,8 @@ def build_view(d: Disclosure) -> None:
     elif kind == "발생" and not correction:
         order = ["종속회사명", "발생 장소", "발생 재해 내용", "사망자 수", "부상자 수", "발생일자",
                  "고용노동부 보고일자", "조치사항 및 향후대책", "기타 중요사항"]
-        rows += [(k, s[k]) for k in order if val(k)]
+        # 부상자 수가 0이면 생략(사망자 수는 0이라도 유지)
+        rows += [(k, s[k]) for k in order if val(k) and not (k == "부상자 수" and val(k).strip() in ("0", "0명"))]
     elif kind == "발생":
         prior = _prior_text(orig)
         if prior:
