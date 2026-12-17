@@ -302,6 +302,39 @@ def _clip(text: str, n: int) -> str:
     return text if len(text) <= n else text[: n - 1].rstrip() + "…"
 
 
+_ADDR_RE = re.compile(
+    r"^(?:[가-힣]+(?:특별자치도|특별자치시|특별시|광역시|도|시)\s+)?(?:[가-힣]+(?:시|군|구)\s+)*"
+    r"[가-힣0-9]+(?:대로|로|길)(?:\d+번길)?\s*\d+(?:-\d+)?(?:,|\s)*"
+)
+
+
+def _strip_address(text: str) -> str:
+    """문장 맨 앞의 도로명 주소를 제거한다(사업장명만 남김)."""
+    text = re.sub(r"\s+", " ", text or "").strip()
+    return _ADDR_RE.sub("", text, count=1).strip() or text
+
+
+def _brief(text: str, n: int) -> str:
+    """n자 이내로 요약하되 문장 중간에서 끊지 않는다. 문장 단위로 담고, 첫 문장이 길면 절 단위로 자른다."""
+    text = re.sub(r"\s+", " ", text or "").strip()
+    if len(text) <= n:
+        return text
+    sents = re.findall(r".+?(?:[.!?]|다\.?)(?=\s|$)", text) or [text]
+    out = ""
+    for s in sents:
+        if len(out) + len(s) + (1 if out else 0) > n:
+            break
+        out = f"{out} {s}".strip()
+    if out:
+        return out
+    # 첫 문장이 한도보다 길면 쉼표·연결어미 위치에서 끊고 마침표로 마무리
+    head = text[:n]
+    cut = max(head.rfind(", "), head.rfind("하며 "), head.rfind("하여 "), head.rfind("하고 "), head.rfind("한 상태에서 "))
+    if cut < n // 3:
+        cut = head.rfind(" ")
+    return head[:cut].rstrip(" ,") + " 등으로 사고가 발생함."
+
+
 def classify(report_nm: str) -> tuple[str, bool]:
     """보고서명으로 유형(발생·형사·기타)과 정정 여부를 판별."""
     name = re.sub(r"^\[[^\]]*\]", "", report_nm.strip()).strip()
@@ -388,7 +421,7 @@ def _prior_text(o: dict) -> str:
     """정정 전 사고 내용을 한 줄로 요약."""
     parts = [x for x in (o.get("발생일자"), o.get("발생 장소")) if x]
     if o.get("발생 재해 내용"):
-        parts.append(_clip(o["발생 재해 내용"], 110))
+        parts.append(_brief(o["발생 재해 내용"], 130))
     if o.get("사망자 수"):
         n = o["사망자 수"]
         parts.append(f"사망 {n}명" if n.isdigit() else f"사망 {n}")
@@ -468,7 +501,13 @@ def build_view(d: Disclosure) -> None:
         rows += [(k, val(k)) for k in ("판결일자", "확인일자") if val(k)]
         if val("발생일자"):
             rows.append(("사고일", val("발생일자")))
-        overview = " · ".join(x for x in (val("발생 장소"), _clip(val("발생 재해 내용"), 100)) if x)
+        place = _strip_address(val("발생 장소"))
+        content = _strip_address(val("발생 재해 내용"))
+        squeeze = lambda t: re.sub(r"\s", "", t)
+        # 장소 문구가 본문에 이미 들어 있으면 중복이라 생략
+        if place and squeeze(place.split("(")[0]) in squeeze(content):
+            place = ""
+        overview = " · ".join(x for x in (place, _brief(content, 230)) if x)
         if overview:
             rows.append(("사고 개요", overview))
     elif kind == "발생" and not correction:
