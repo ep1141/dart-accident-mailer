@@ -68,6 +68,7 @@ jobs:
           KEYWORDS: ${{ vars.KEYWORDS || '중대재해' }}
           LOOKBACK_DAYS: ${{ github.event.inputs.lookback_days || '3' }}
           DRY_RUN: ${{ github.event.inputs.dry_run || '0' }}
+          MAIL_MODE: ${{ vars.MAIL_MODE || 'outbox' }}
         run: |
           set -o pipefail
           python -u dart_monitor.py 2>&1 | tee run.log
@@ -79,6 +80,8 @@ jobs:
           git config user.email "actions@users.noreply.github.com"
           git pull -q --rebase --autostash || true
           if [ "${{ steps.run.outcome }}" = "success" ]; then git add state/sent.json || true; fi
+          # 발송 대기열(사내 PC가 가져가 Knox로 발송). 이력과 같은 커밋에 넣어 둘이 어긋나지 않게 함
+          [ -d outbox ] && git add outbox || true
           # 발송·번역 실패·오류가 있었던 실행만 로그를 남겨 커밋이 매시간 쌓이지 않게 함
           if [ -f run.log ] && { [ "${{ steps.run.outcome }}" != "success" ] || grep -qE '메일 발송 완료|영문 번역|Traceback|DART 접속 실패|발송할 신규 사고 없음' run.log; }; then
             mkdir -p logs && cp run.log logs/last_run.log

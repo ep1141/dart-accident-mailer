@@ -45,6 +45,24 @@
 - 공시 원문 표는 요약 추출에 실패한 경우에만 대신 표시
 - 정정공시(`[기재정정]`)와 중대재해 관련 형사처벌 확인 공시도 포함
 
+## 메일 발송 방식: GitHub → 대기열 → 사내 PC → Knox 포털
+
+Gmail은 외부 계정이라 사내 보안·스팸 문제가 있어, 발송은 사내 PC가 Knox 포털로 한다.
+
+1. **GitHub Actions** (`MAIL_MODE=outbox`, 기본값): 조회·요약·번역까지 하고, 메일을 보내는 대신 `outbox/<시각>.json`(제목·본문)에 올린다.
+   (`MAIL_MODE=smtp`로 바꾸면 예전처럼 Gmail로 직접 발송 — Variables에 `MAIL_MODE` 추가)
+2. **사내 PC** (`pc_sender/`): 작업 스케줄러 `DART-Knox-Outbox`가 평일 09:10~18:10 매시 10분에 `run_outbox.py` 실행
+   → `git pull` → 새 대기열이 있을 때만 삼성 인터넷(원격 제어 포트, 전용 프로필)으로 Knox 메일 쓰기를 자동화
+   - `SELF_TO`(본인): **바로 발신**
+   - `MAIL_TO`(기존 수신처): **임시 보관만** (확인 후 직접 발신)
+   - 발송 기록은 `pc_sender/sent_outbox.json`(단계별). 실패·로그인 불가 시 기록하지 않아 다음 실행에서 재시도
+3. **로그인**: Knox 자동 로그아웃(세션 만료 알림)이면 전용 브라우저를 재시작해 로그인 화면으로 가고,
+   Windows 자격 증명 관리자(`set_credentials.py`로 1회 저장)의 값으로 로그인한다. "기존 로그인정보가 존재합니다" 알림은 자동으로 확인.
+   비밀번호는 파일·코드·로그에 남기지 않는다.
+
+PC 초기 설정: `pc_sender/.env`에 `SELF_TO`, `MAIL_TO` 입력 → `py -3 set_credentials.py` → `py -3 run_outbox.py --init`.
+로그: `pc_sender/run.log`. 전용 브라우저 프로필(`pc_sender/profile/`)·`.env`·발송 기록은 GitHub에 올라가지 않는다.
+
 ## 설정 (GitHub Actions)
 
 1. 이 폴더를 GitHub 저장소(private 권장)로 푸시

@@ -1023,6 +1023,19 @@ def send_mail(subject: str, html_body: str, text_body: str) -> None:
         s.sendmail(sender, recipients, msg.as_string())
 
 
+def write_outbox(subject: str, html_body: str, now: datetime) -> Path:
+    """MAIL_MODE=outbox: 메일을 보내지 않고 outbox/ 에 제목·본문을 저장한다(워크플로우가 커밋)."""
+    out = Path("outbox")
+    out.mkdir(exist_ok=True)
+    mail_id = f"{now:%Y%m%d-%H%M%S}"
+    path = out / f"{mail_id}.json"
+    path.write_text(
+        json.dumps({"id": mail_id, "subject": subject, "html": html_body}, ensure_ascii=False, indent=1),
+        encoding="utf-8",
+    )
+    return path
+
+
 # ---------------------------------------------------------------- 상태
 
 
@@ -1139,8 +1152,12 @@ def main() -> int:
         (out / "tables.json").write_text(json.dumps(debug, ensure_ascii=False, indent=1), encoding="utf-8")
         print(f"DRY_RUN: 메일 미발송. 미리보기 out/preview.html 저장. 제목: {subject}")
     else:
-        send_mail(subject, html_body, text_body)
-        print(f"메일 발송 완료: {subject}")
+        if env("MAIL_MODE", "smtp") == "outbox":
+            write_outbox(subject, html_body, now)  # 사내 PC가 가져가 Knox 포털로 발송
+            print(f"메일 발송 완료(대기열 등록): {subject}")
+        else:
+            send_mail(subject, html_body, text_body)
+            print(f"메일 발송 완료: {subject}")
         sent.update(d.rcept_no for d in all_fetched)
         sent_keys.update(k for k in (d.content_key() for d in disclosures) if k)
         save_state(state_path, sent, sent_keys)

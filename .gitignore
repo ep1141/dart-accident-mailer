@@ -3,3 +3,10 @@ out/
 __pycache__/
 *.pyc
 run.log
+pc_sender/profile/
+pc_sender/probe_page.html
+pc_sender/.env
+pc_sender/sent_outbox.json
+pc_sender/run.log
+pc_sender/run.lock
+pc_sender/*.png
