@@ -7,6 +7,7 @@
   - 기본은 입력만 하고 발신은 누르지 않는다(--send 를 줘야 실제 발송).
 """
 import argparse
+import re
 import subprocess
 import sys
 import time
@@ -96,7 +97,7 @@ def ensure_logged_in(page: Page) -> None:
     raise PermissionError("자동 로그인에 실패했습니다. 직접 로그인해 주세요.")
 
 
-def compose(ctx, subject: str, html: str, to: str, action: str) -> None:
+def compose(ctx, subject: str, html: str, to: str, action: str) -> list[str]:
     """action: fill(입력만) / send(발신) / draft(임시 보관). to 는 쉼표로 여러 명 가능."""
     home = next(p for p in ctx.pages if "portalapp" in p.url)
     with ctx.expect_page() as info:
@@ -106,13 +107,15 @@ def compose(ctx, subject: str, html: str, to: str, action: str) -> None:
     pg.wait_for_selector("#subject", timeout=20000)
     pg.locator("#subject").fill(subject)
 
-    # 받는 사람: 주소 입력 후 Enter 로 확정
-    for addr in (a.strip() for a in to.split(",") if a.strip()):
-        to_box = pg.locator("input[placeholder*=수신인]").first
-        to_box.click()
-        to_box.type(addr, delay=20)
-        to_box.press("Enter")
-        pg.wait_for_timeout(1500)
+    removed = add_recipients(pg, to)
+    if action == "draft":
+        # 받는 사람이 여럿이어도 서로 보이지 않게 개별 메일로 보낸다(임시 보관본에 체크 상태로 저장)
+        cb = pg.locator("#individual")
+        if cb.count() and not cb.is_checked():
+            pg.get_by_text("개인별 발신", exact=True).first.click()
+            pg.wait_for_timeout(500)
+            if not cb.is_checked():
+                raise RuntimeError("'개인별 발신' 체크에 실패했습니다.")
 
     # 본문: 편집기 iframe(about:blank)의 body 전체를 교체(기본 인사말·서명 템플릿 제거)
     editor = next(f for f in pg.frames if f.url == "about:blank" and f.query_selector("body#cafe-note-contents"))
@@ -121,14 +124,20 @@ def compose(ctx, subject: str, html: str, to: str, action: str) -> None:
 
     if action == "fill":
         print("입력 완료(발신 미클릭). 작성 탭에서 내용을 확인하세요.")
-        return
+        return removed
     if action == "draft":
-        pg.get_by_role("button", name="임시 보관", exact=True).first.click()
-        pg.wait_for_timeout(3000)
+        # 저장 시점에 "○○님을 찾을 수 없습니다" 알림이 뜨면 확인 → 그 수신인 삭제 → 다시 저장 (최대 5회)
+        for _ in range(5):
+            pg.get_by_role("button", name="임시 보관", exact=True).first.click()
+            pg.wait_for_timeout(3000)
+            if pg.is_closed() or pg.get_by_role("button", name="확인", exact=True).count() == 0:
+                break
+            msg = dismiss_dialog(pg)
+            removed += drop_bad_recipients(pg, msg)
         print("임시 보관 클릭 완료. 작성 탭 닫힘:", pg.is_closed())
         if not pg.is_closed():
             pg.close(run_before_unload=False)  # 저장 후 열려 있는 작성 탭 정리
-        return
+        return removed
     # '발신' 버튼이 화면에 두 개 잡히므로 상단 헤더(첫 번째)를 누른다
     pg.get_by_role("button", name="발신", exact=True).first.click()
     # "발신하시겠습니까?" 확인창의 '예'
@@ -140,6 +149,61 @@ def compose(ctx, subject: str, html: str, to: str, action: str) -> None:
         if not pg.is_closed():
             raise RuntimeError("발신 후에도 작성 탭이 닫히지 않았습니다. 발송 여부를 확인해 주세요.")
     print("발신 완료(작성 탭 닫힘).")
+    return removed
+
+
+def dismiss_dialog(pg: Page) -> str:
+    """떠 있는 알림창의 문구를 읽고 '확인'을 눌러 닫는다. 문구(주소 포함 가능)를 돌려준다."""
+    text = pg.evaluate("document.body.innerText")
+    m = re.search(r"[^\n]*(?:찾을 수 없|유효하지|존재하지)[^\n]*", text)
+    pg.get_by_role("button", name="확인", exact=True).first.click()
+    pg.wait_for_timeout(500)
+    return m.group(0).strip() if m else ""
+
+
+def remove_chip(pg: Page, li) -> str:
+    """받는 사람 칩 하나의 '삭제' 버튼을 눌러 지우고, 그 칩의 주소를 돌려준다."""
+    addr = li.get_attribute("data-rbd-draggable-id") or li.inner_text().split("\n")[-1].strip()
+    li.hover()
+    li.locator("button.btn-del").click()  # li 자체가 role=button 이라 역할 기반 선택자로는 안 잡힌다
+    pg.wait_for_timeout(500)
+    return addr
+
+
+def drop_bad_recipients(pg: Page, msg: str = "") -> list[str]:
+    """빨간 칩(user-outsider: 찾을 수 없는 주소)과 알림 문구에 나온 주소의 칩을 삭제한다."""
+    dropped: list[str] = []
+    lis = pg.locator("div.receiver-list.recipient li")
+    mentioned = re.findall(r"[\w.+-]+@[\w.-]+", msg)
+    for i in reversed(range(lis.count())):
+        li = lis.nth(i)
+        bad = li.locator("div.reception-name.user-outsider").count() > 0
+        named = any(a.lower() in (li.get_attribute("data-rbd-draggable-id") or "").lower() for a in mentioned)
+        if bad or named:
+            dropped.append(remove_chip(pg, li))
+    return dropped
+
+
+def add_recipients(pg: Page, to: str) -> list[str]:
+    """쉼표로 구분된 주소를 한 명씩 입력. 찾을 수 없는 주소는 알림 '확인' → 입력 지움/칩 삭제 후 다음 사람으로 넘어간다.
+    삭제한 주소 목록을 돌려준다(로그용)."""
+    removed: list[str] = []
+    box = pg.locator("input[placeholder*=수신인]").first
+    for addr in (a.strip() for a in to.split(",") if a.strip()):
+        box.click()
+        box.type(addr, delay=20)
+        box.press("Enter")
+        pg.wait_for_timeout(1500)
+        if pg.get_by_role("button", name="확인", exact=True).count() > 0:
+            msg = dismiss_dialog(pg)
+            box.fill("")  # 입력칸에 남은 주소 지움
+            dropped = drop_bad_recipients(pg, msg)
+            removed.append(addr)
+            removed += [d for d in dropped if d != addr]
+            continue
+        # 알림 없이 빨간 칩(찾을 수 없는 주소)으로 들어간 경우도 삭제
+        removed += drop_bad_recipients(pg)
+    return removed
 
 
 class SessionExpired(Exception):
@@ -163,7 +227,8 @@ def close_browser() -> None:
     raise RuntimeError("전용 삼성 인터넷을 종료하지 못했습니다.")
 
 
-def send_mail(subject: str, html: str, to: str, action: str) -> None:
+def send_mail(subject: str, html: str, to: str, action: str) -> list[str]:
+    """처리 중 삭제한(찾을 수 없는) 수신 주소 목록을 돌려준다."""
     ensure_browser()
     for attempt in (1, 2):
         try:
@@ -171,8 +236,7 @@ def send_mail(subject: str, html: str, to: str, action: str) -> None:
                 browser = p.chromium.connect_over_cdp(f"http://127.0.0.1:{PORT}")
                 ctx = browser.contexts[0]
                 ensure_logged_in(ctx.pages[0])
-                compose(ctx, subject, inline_css(html), to, action)
-            return
+                return compose(ctx, subject, inline_css(html), to, action)
         except SessionExpired:
             if attempt == 2:
                 raise PermissionError("세션 만료가 반복됩니다. 직접 로그인해 주세요.")

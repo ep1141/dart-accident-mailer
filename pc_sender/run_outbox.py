@@ -117,7 +117,9 @@ def main() -> int:
                 if not to or key in done:
                     continue
                 try:
-                    send_mail(mail["subject"], mail["html"], to, action)
+                    removed = send_mail(mail["subject"], mail["html"], to, action)
+                    if removed:
+                        log(f"찾을 수 없어 제외한 수신인({key}): {', '.join(removed)}")
                 except PermissionError as e:
                     log(f"로그인 필요 — 보류({key}): {e}")
                     return 2
