@@ -60,6 +60,11 @@ Gmail은 외부 계정이라 사내 보안·스팸 문제가 있어, 발송은 �
    Windows 자격 증명 관리자(`set_credentials.py`로 1회 저장)의 값으로 로그인한다. "기존 로그인정보가 존재합니다" 알림은 자동으로 확인.
    비밀번호는 파일·코드·로그에 남기지 않는다.
 
+4. **전달 지연 알림**: PC가 한 통을 끝까지 처리하면 `state/delivered.json`에 기록해 저장소에 올린다.
+   GitHub 정기 실행(`alert_backlog.py`)이 "2시간(`BACKLOG_HOURS`) 넘게 전달 기록이 없는 대기열"을 발견하면
+   `ALERT_TO`(기본 enok.park@samsung.com)로 알림 메일을 보낸다(발신은 `SMTP_USER` Gmail). 같은 건은 한 번만 알린다(`state/alerted.json`).
+   PC가 꺼져 있어도 감지된다. 알림이 필요 없으면 Variables에 `BACKLOG_HOURS`를 크게 설정.
+
 PC 초기 설정: `pc_sender/.env`에 `SELF_TO`, `MAIL_TO` 입력 → `py -3 set_credentials.py` → `py -3 run_outbox.py --init`.
 로그: `pc_sender/run.log`. 전용 브라우저 프로필(`pc_sender/profile/`)·`.env`·발송 기록은 GitHub에 올라가지 않는다.
 

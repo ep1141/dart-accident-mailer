@@ -56,12 +56,39 @@ def pull() -> None:
         log(f"git pull 실패(기존 파일로 계속): {r.stderr.strip()[:200]}")
 
 
+DELIVERED = REPO / "state" / "delivered.json"  # GitHub 쪽 지연 감시(alert_backlog.py)가 읽는 '전달 완료' 기록
+
+
+def git(*args: str) -> subprocess.CompletedProcess:
+    return subprocess.run(["git", "-C", str(REPO), *args], capture_output=True, text=True)
+
+
+def ack_delivered(ids: set[str]) -> None:
+    """PC가 끝까지 처리한 대기열 id를 state/delivered.json 에 기록하고 저장소에 올린다.
+    올리기에 실패해도 발송에는 영향 없고, 다음 실행에서 다시 시도한다."""
+    current = set(json.loads(DELIVERED.read_text(encoding="utf-8"))) if DELIVERED.exists() else set()
+    if ids <= current:
+        return
+    DELIVERED.parent.mkdir(parents=True, exist_ok=True)
+    DELIVERED.write_text(json.dumps(sorted(current | ids)[-2000:], ensure_ascii=False, indent=1), encoding="utf-8")
+    git("add", "state/delivered.json")
+    r = git("commit", "-q", "-m", "chore: PC 전달 완료 기록")
+    if r.returncode != 0:
+        log(f"전달 기록 커밋 실패: {r.stderr.strip()[:150]}")
+        return
+    git("pull", "--rebase", "--autostash", "-q")
+    r = git("push", "-q")
+    if r.returncode != 0:
+        log(f"전달 기록 푸시 실패(다음 실행에서 재시도): {r.stderr.strip()[:150]}")
+
+
 def main() -> int:
     load_env()
     if "--init" in sys.argv:
         pull()
         ids = {p.stem for p in OUTBOX.glob("*.json")} | done_ids()
         save_done(ids)
+        ack_delivered({p.stem for p in OUTBOX.glob("*.json")})
         log(f"초기화: 기존 대기열 {len(ids)}건을 보낸 것으로 기록")
         return 0
 
@@ -73,6 +100,8 @@ def main() -> int:
         pull()
         done = done_ids()
         pending = [p for p in sorted(OUTBOX.glob("*.json")) if p.stem not in done]
+        # 이미 끝낸 대기열 중 전달 기록이 아직 안 올라간 것(이전 푸시 실패 등)도 함께 올린다
+        ack_delivered({p.stem for p in OUTBOX.glob("*.json") if p.stem in done})
         if not pending:
             return 0
         self_to = os.environ.get("SELF_TO", "").strip()  # 박에녹 본인: 바로 발신
@@ -100,6 +129,7 @@ def main() -> int:
                 log(f"{'발신' if action == 'send' else '임시 보관'} 완료: {mail['subject']}")
             done.add(p.stem)  # 모든 단계 완료
             save_done(done)
+            ack_delivered({p.stem})
         return 0
     finally:
         LOCK.unlink(missing_ok=True)
