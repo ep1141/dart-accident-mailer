@@ -1,9 +1,23 @@
-[2026-12-18 13:48] 공시 조회 20261215~20261218, 키워드 ['중대재해']
-전체 공시 4013건
-키워드 일치 1건
-DRY_RUN: 발송 이력을 무시하고 조회된 전체 건으로 미리보기를 만듭니다.
-신규(미발송) 1건
-  - 20261216 청보 | 중대재해관련형사처벌사실확인 | https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261216901045
-중복 병합 후 1건
-    영문 번역 완료(Google 무료): 청보
-DRY_RUN: 메일 미발송. 미리보기 out/preview.html 저장. 제목: [CSO 중대재해 공유] 12/18 청보 형사처벌
+[2026-12-21 12:52] 공시 조회 20261218~20261221, 키워드 ['중대재해']
+전체 공시 779건
+키워드 일치 3건
+신규(미발송) 3건
+  - 20261218 SK시그넷 | 중대재해발생 | https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261218601020
+  - 20261221 SK | 중대재해발생(자회사의 주요경영사항) | https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261221800002
+  - 20261221 일성건설 | 중대재해발생 | https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261221800133
+    (중복 병합) SK | 중대재해발생(자회사의 주요경영사항) -> SK시그넷
+중복 병합 후 2건
+      번역 호출 재시도 1/4 (HTTP 429 '<html><head><meta http-equiv="content-type" content="text/html; charset=utf-8"/><title>Sorry...</tit') - 5초 후
+      번역 호출 재시도 2/4 (HTTP 429 '<html><head><meta http-equiv="content-type" content="text/html; charset=utf-8"/><title>Sorry...</tit') - 15초 후
+      번역 호출 재시도 3/4 (HTTP 429 '<html><head><meta http-equiv="content-type" content="text/html; charset=utf-8"/><title>Sorry...</tit') - 45초 후
+      번역 호출 재시도 4/4 (HTTP 429 '<html><head><meta http-equiv="content-type" content="text/html; charset=utf-8"/><title>Sorry...</tit') - 60초 후
+    ! 영문 번역 실패(Google 무료, SK시그넷): 재시도 후에도 실패: HTTP 429 '<html><head><meta http-equiv="content-type" content="text/html; charset=utf-8"/><title>Sorry...</tit'
+    영문 번역 완료(MyMemory 무료): SK시그넷
+      번역 호출 재시도 1/4 (HTTP 429 '<html><head><meta http-equiv="content-type" content="text/html; charset=utf-8"/><title>Sorry...</tit') - 5초 후
+      번역 호출 재시도 2/4 (HTTP 429 '<html><head><meta http-equiv="content-type" content="text/html; charset=utf-8"/><title>Sorry...</tit') - 15초 후
+      번역 호출 재시도 3/4 (HTTP 429 '<html><head><meta http-equiv="content-type" content="text/html; charset=utf-8"/><title>Sorry...</tit') - 45초 후
+      번역 호출 재시도 4/4 (HTTP 429 '<html><head><meta http-equiv="content-type" content="text/html; charset=utf-8"/><title>Sorry...</tit') - 60초 후
+    ! 영문 번역 실패(Google 무료, 일성건설): 재시도 후에도 실패: HTTP 429 '<html><head><meta http-equiv="content-type" content="text/html; charset=utf-8"/><title>Sorry...</tit'
+    영문 번역 완료(MyMemory 무료): 일성건설
+메일 발송 완료(대기열 등록): [CSO 중대재해 공유] 12/21 SK시그넷 발생, 일성건설 발생
+전달 지연 없음
